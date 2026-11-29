@@ -1,8 +1,8 @@
 """
-Group Scenario Implementation Module [GROUP TODO].
+Group Scenario Implementation Module.
 
 Instructions:
-1. Update `SCENARIO_NAME` with your group's assigned track title.
+1. Update `SCENARIO_NAME` with your group's assigned track title. --DONE--
 2. Implement `inject_scenario_event()` to simulate your assigned disruption or workload spike.
 3. Implement `compute_q_and_bounds()` to calculate the 4x6 Qualification Matrix Q and
    dynamic role capacity bounds (L_min, L_max) from live telemetry without hardcoding
@@ -13,7 +13,7 @@ from typing import Dict, List, Tuple
 import numpy as np
 from core.telemetry_bus import AGENTS, ROLES, AgentTelemetry, get_baseline_state
 
-SCENARIO_NAME = "Track X: <Replace with Your Assigned Track Name>"
+SCENARIO_NAME = "Track 2"
 CRITICAL_BATTERY_THRESHOLD = 20.0
 RSSI_PARTITION_THRESHOLD = -85.0
 
