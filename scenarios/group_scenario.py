@@ -30,8 +30,8 @@ def inject_scenario_event() -> Tuple[Dict[str, AgentTelemetry], int]:
     """
     telemetry, pending_jobs = get_baseline_state()
 
-    # TODO (Group Implementation):
-    # Modify `telemetry` or `pending_jobs` for your group's assigned track.
+    # Simulating sensor failure
+    telemetry["robot-a1"].lidar_ok = False
 
     return telemetry, pending_jobs
 
