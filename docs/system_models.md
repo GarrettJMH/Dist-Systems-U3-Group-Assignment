@@ -15,21 +15,52 @@
 
 ```mermaid
 flowchart TD
-    %% Replace or expand this starter diagram with your detailed architectural model
-    A0[Robot Pod a0] -->|Telemetry| BUS[Telemetry & State Bus]
-    A1[Robot Pod a1] -->|Telemetry| BUS
-    A2[Robot Pod a2] -->|Telemetry| BUS
-    A3[Robot Pod a3] -->|Telemetry| BUS
-    BUS -->|Q Matrix & L Bounds| SOLVER[E-CARGO GRA ILP Solver]
-    SOLVER -->|Optimal Matrix X| ORCH[Swarm Orchestrator]
-    ORCH -->|RPC PATCH ecargo.role| K8S[Kubernetes API Server]
+    subgraph Edge["Robot Agents (Pods)"]
+    A0[Robot a0]
+    A1[Robot a1]
+    A2[Robot a2]
+    A3[Robot a3]
+end
+
+    subgraph Host["Python Application (Host)"]
+    T[Telemetry State Bus]
+    G[Group Scenario]
+    E[E-CARGO GRA Solver]
+    S[Swarm Orchestrator]
+    D[Demo]
+
+    T --> |State snapshot| G
+    G --> |Q matrix & L bounds| E
+    E --> |Optimal X matrix| S
+    D --> |Base and error demonstrations| G
+    D --> |Initiate reconfiguration| S
+end
+
+A0 -.-> |Simulated asynchronous telemetry| T
+A1 -.-> |Simulated asynchronous telemetry| T
+A2 -.-> |Simulated asynchronous telemetry| T
+A3 -.-> |Simulated asynchronous telemetry| T
+
+    subgraph K["Kubernetes Control Plane"]
+    API[Kubernetes API Server]
+    DB[etcd]
+    API <-->|Reading and writing cluster state| DB
+end
+
+S --> |"RPC get/patch (ecargo.role)"| API
+API --> |RPC response| S
+API --> |Pod role updated| Edge
 ```
 
 ### 1.2 Architectural Analysis
-> **[GROUP TODO]:** Provide your analysis covering:
 > 1. **Communicating Entities:** Roles and responsibilities of each component.
-> 2. **Communication Paradigms:** Contrast indirect communication vs. direct RPC calls.
-> 3. **Placement & Reconfiguration Transparency:** Explain how patching `ecargo.role` pod labels achieves dynamic role reassignment without container restarts.
+
+
+> 3. **Communication Paradigms:** Contrast indirect communication vs. direct RPC calls.
+
+
+> 5. **Placement & Reconfiguration Transparency:** Explain how patching `ecargo.role` pod labels achieves dynamic role reassignment without container restarts.
+
 
 ---
 
