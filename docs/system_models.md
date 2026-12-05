@@ -8,10 +8,6 @@
 ## 1. Architectural Model (CDK5 Section 2.3)
 
 ### 1.1 System Architecture Diagram
-> **[GROUP TODO]:** Insert your custom architectural diagram/illustration here (Mermaid diagram, SVG/PNG image in `docs/images/`, or ASCII architecture blueprint) showing:
-> - Communicating entities (`robot-a0`..`robot-a3`, Telemetry State Bus, E-CARGO GRA Solver, Kubernetes API Server / `etcd`)
-> - Indirect communication (asynchronous telemetry snapshots) vs. direct request-reply RPC (`PATCH` pod metadata)
-> - Logical/physical placement across simulated edge agents and centralized Kubernetes control plane
 
 ```mermaid
 flowchart TD
