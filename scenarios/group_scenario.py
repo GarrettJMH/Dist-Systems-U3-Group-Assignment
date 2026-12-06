@@ -13,7 +13,7 @@ from typing import Dict, List, Tuple
 import numpy as np
 from core.telemetry_bus import AGENTS, ROLES, AgentTelemetry, get_baseline_state
 
-SCENARIO_NAME = "Track 2"
+SCENARIO_NAME = "Track 2: Sensor Failure & Functional Pivot"
 CRITICAL_BATTERY_THRESHOLD = 20.0
 RSSI_PARTITION_THRESHOLD = -85.0
 
