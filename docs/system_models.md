@@ -49,12 +49,7 @@ API --> |Pod role updated| Edge
 ```
 
 ### 1.2 Architectural Analysis
-<<<<<<< HEAD
 
-> 1.**Communicating Entities:** Roles and responsibilities of each component.
-> 3.**Communication Paradigms:** Contrast indirect communication vs. direct RPC calls.
-> 5.**Placement & Reconfiguration Transparency:** Explain how patching `ecargo.role` pod labels achieves dynamic role reassignment without container restarts.
-=======
 1. **Communicating Entities:** Roles and responsibilities of each component.
 
 The system architecture contains 3 main layers: The agents (Kubernetes pods), the python application, and the Kubernetes control plane. Each layer has its own responsibilities and moving parts. Starting with the agent layer, the agents represent the actual robots that receive responsibilities and are modelled using Kubernetes pods.
@@ -75,9 +70,6 @@ In terms of direct communication, this corresponds to the solid request-response
 Reconfiguration transparency is achieved by separating the role assignments of the robots from the execution of their Kubernetes containers. Each robot’s role is represented by the ecargo.role label within its pod metadata. When the E-CARGO solver determines that a role reassignment is needed, the swarm orchestrator sends a PATCH request to the Kubernetes API to update the corresponding label. Since this operation only modifies pod metadata instead of the container, the existing containers can continue running without needing a restart. 
 
 In Track 2, this lets the system adapt to the LiDAR failure of robot-a1 by redetermining responsibilities among the robots. The affected robot can be reassigned to a role that does not depend on LiDAR functionality, while another robot assumes that position. This demonstrates reconfiguration transparency at the metadata level, as the system can adapt its role assignments without interrupting execution.
->>>>>>> 8dc1cf92204ce6458f5d4b3cb85c227f9eaa90bf
-
----
 
 ## 2. Fundamental Models (CDK5 Section 2.4)
 
