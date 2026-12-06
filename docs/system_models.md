@@ -155,9 +155,102 @@ Updating metadata leaves the containers running, but a successful API response a
 **Theoretical references:** Coulouris, Dollimore, Kindberg and Blair, *Distributed Systems: Concepts and Design*, 5th edition, Section 2.4.1, supported by the authors' [Chapter 2 presentation points](https://www.cdk5.net/instructors-guide/presentation-points/presentation-pointspresetation-points-chapter-2). The authors' [Chapter 14 presentation points](https://www.cdk5.net/instructors-guide/presentation-points/presentation-points-chapter-14) provide further discussion of clocks and global states.
 
 ### 2.2 Failure Model
-> **[GROUP TODO]:** Add a fault-propagation and recovery diagram and analyze:
-> - Exact failure/degradation mode modeled in your assigned track (omission, partial hardware fault, energy exhaustion, or QoS overload)
-> - Contrast **crash-stop failures** (Unit 2 reactive pod deletion) against **graceful role reconfiguration** (Unit 3 preemptive E-CARGO handoff)
+
+The failure model defines the ways a system's processes and communication channels can fail, so that designers can state what the system tolerates and what it does not. CDK5 classifies failures as omission failures, arbitrary (Byzantine) failures and timing failures. Track 2 models a **partial hardware fault**: `robot-a1` loses its LiDAR sensor, but its process, drivetrain, network link and payload capacity of `0.85` continue to work. The robot can no longer perform one role correctly, but it can still perform others.
+
+#### 2.2.1 Fault Propagation and Recovery Diagram
+
+The diagram follows the fault from the failed sensor to the corrected role labels. The lower part contrasts it with the crash-stop handling used in Unit 2.
+
+```mermaid
+flowchart TD
+    subgraph Fault["1. Fault: partial hardware degradation"]
+        F1["robot-a1 LiDAR fails"]
+        F2["Drivetrain, payload 0.85, battery 90% and network link still healthy"]
+    end
+
+    subgraph Detect["2. Detection through telemetry"]
+        D1["Telemetry reports lidar_ok = False"]
+        D2["robot-a1 still reports battery, payload, RSSI and distance"]
+    end
+
+    subgraph Contain["3. Containment in the qualification matrix Q"]
+        C1["precision-mapper score: 0.828 to 0.02"]
+        C2["lead-scout score: 0.935 to 0.125"]
+        C3["cargo-carrier score unchanged: 0.765"]
+    end
+
+    subgraph Recover["4. Recovery by graceful role reconfiguration"]
+        R1["GRA solver keeps every role staffed within L_min and L_max"]
+        R2["PATCH robot-a1: precision-mapper to cargo-carrier"]
+        R3["PATCH robot-a2: cargo-carrier to precision-mapper"]
+        R4["All four pods keep running, RESTARTS = 0"]
+    end
+
+    F1 --> D1
+    F2 --> D2
+    D1 --> C1
+    D1 --> C2
+    D2 --> C3
+    C1 --> R1
+    C2 --> R1
+    C3 --> R1
+    R1 --> R2
+    R2 --> R3
+    R3 --> R4
+
+    subgraph Unit2["Contrast: Unit 2 crash-stop handling"]
+        U1["Pod stops or is deleted"]
+        U2["Controller detects missing replica"]
+        U3["New identical replica is created"]
+        U4["Capacity is lost until the replacement is ready"]
+        U1 --> U2 --> U3 --> U4
+    end
+```
+
+#### 2.2.2 Classifying the Track 2 Failure
+
+The LiDAR fault is a failure of one component inside an agent, not a failure of the agent's process. A crash failure would stop `robot-a1` completely, and its telemetry would stop arriving. In Track 2, `robot-a1` keeps reporting telemetry and accepting label changes. It is therefore still useful to the swarm.
+
+The fault is also **detectable**, because the robot reports it honestly through the `lidar_ok` flag. This resembles CDK5's *fail-stop* idea applied to a single capability: other parts of the system can tell that mapping has failed and respond. The more dangerous case would be a sensor that continues to produce plausible but incorrect readings while `lidar_ok` remains `True`. That would be an **arbitrary failure**. The current design cannot detect it, because the scenario module trusts the telemetry values it receives.
+
+The table shows how the fault changes `robot-a1`'s qualification scores, calculated from `compute_q_and_bounds()`:
+
+| `robot-a1` role | Baseline `Q` | After LiDAR fault | Reason |
+| :--- | ---: | ---: | :--- |
+| `lead-scout` | 0.935 | 0.125 | LiDAR multiplier drops from 0.95 to 0.05 |
+| `precision-mapper` | 0.828 | 0.02 | Mapping requires a healthy LiDAR |
+| `cargo-carrier` | 0.765 | 0.765 | Battery x payload, which the fault does not affect |
+| `standby` | 0.36 | 0.36 | Battery only |
+
+Because each role must have at least `L_min` agents, the solver cannot leave `precision-mapper` empty. It moves the role to the next most qualified robot, `robot-a2` (score 0.81), and gives `robot-a2`'s former cargo work to `robot-a1`. The fault therefore causes only a small loss of total swarm utility, from about 3.364 to about 3.275, rather than the loss of a whole agent.
+
+#### 2.2.3 Crash-Stop Failures vs. Graceful Role Reconfiguration
+
+| Aspect | Unit 2: crash-stop, reactive pod replacement | Unit 3 Track 2: graceful role reconfiguration |
+| :--- | :--- | :--- |
+| Failure assumed | The whole process stops and does not resume | One capability fails; the process keeps running |
+| Detection | The controller notices a missing or terminated replica | Telemetry reports `lidar_ok = False` |
+| Response | Delete the pod and create an identical replacement | Re-solve GRA and patch `ecargo.role` labels |
+| Assumption about nodes | Replicas are identical and stateless, so any replacement works | Agents are heterogeneous, so tasks must match the remaining capabilities |
+| Effect on the faulty node | Discarded, including its working parts | Kept and given a role that does not need LiDAR |
+| Service continuity | Capacity is reduced until the new pod is scheduled and ready | Every role stays staffed; no pod is restarted (`RESTARTS = 0`) |
+| Timing | After the failure has happened | Before a failing sensor causes a failed mapping task |
+
+Crash-stop recovery suits Unit 2's identical web replicas, because a new copy is as good as the old one. It suits a robot swarm poorly. A physical robot cannot be recreated by scheduling a new pod. Restarting `robot-a1`'s container would not repair its LiDAR. Discarding the robot would also waste a healthy drivetrain and payload bay. Graceful reconfiguration instead treats failure as a change in capability. It **masks** the fault at the service level: the swarm still provides scouting, mapping and cargo transport, even though one robot can no longer map.
+
+#### 2.2.4 Failures the Model Does Not Handle
+
+The recovery path depends on the reconciliation loop itself working correctly. The current implementation has the following limits:
+
+- **Partial reconfiguration.** As noted in Section 2.1.5, the two patches are not atomic. If the `robot-a1` patch succeeds and the `robot-a2` patch fails, the labels show two cargo carriers and no precision mapper. The orchestrator does not retry. Re-running the demo is safe, though, because the orchestrator only patches labels that differ from the solver's assignment, so already-applied changes are skipped.
+- **Omission of telemetry.** If a robot's reports stop arriving, the controller has no way to tell whether the robot crashed or its link failed. The simulation always supplies complete telemetry, so this case is not modelled. Track 3 addresses signal decay explicitly.
+- **Infeasible assignments.** If too many robots lose capabilities to satisfy every `L_min`, `solve_gra()` raises a `RuntimeError` instead of producing a degraded assignment. A production design would need a fallback, such as relaxing lower-priority role bounds.
+- **Untrusted or faulty reports.** Arbitrary sensor failures and deliberately falsified telemetry both feed incorrect values into `Q`. Section 2.3 covers the security side of this risk.
+
+**Implementation references:** [Track 2 scenario](../scenarios/group_scenario.py), [telemetry schema](../core/telemetry_bus.py), [GRA solver](../core/ecargo_gra_solver.py) and [swarm orchestrator](../core/swarm_orchestrator.py).
+
+**Theoretical references:** Coulouris, Dollimore, Kindberg and Blair, *Distributed Systems: Concepts and Design*, 5th edition, Section 2.4.2, supported by the authors' [Chapter 2 presentation points](https://www.cdk5.net/instructors-guide/presentation-points/presentation-pointspresetation-points-chapter-2).
 
 ### 2.3 Security Model
 > **[GROUP TODO]:** Add a trust-boundary and threat-model diagram and analyze:
