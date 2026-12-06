@@ -157,11 +157,6 @@ Updating metadata leaves the containers running, but a successful API response a
 
 ### 2.2 Failure Model
 
-<<<<<<< HEAD
-> **[GROUP TODO]:** Add a fault-propagation and recovery diagram and analyze:
-> -Exact failure/degradation mode modeled in your assigned track (omission, partial hardware fault, energy exhaustion, or QoS overload)
-> -Contrast **crash-stop failures** (Unit 2 reactive pod deletion) against **graceful role reconfiguration** (Unit 3 preemptive E-CARGO handoff)
-=======
 The failure model defines the ways a system's processes and communication channels can fail, so that designers can state what the system tolerates and what it does not. CDK5 classifies failures as omission failures, arbitrary (Byzantine) failures and timing failures. Track 2 models a **partial hardware fault**: `robot-a1` loses its LiDAR sensor, but its process, drivetrain, network link and payload capacity of `0.85` continue to work. The robot can no longer perform one role correctly, but it can still perform others.
 
 #### 2.2.1 Fault Propagation and Recovery Diagram
@@ -257,7 +252,6 @@ The recovery path depends on the reconciliation loop itself working correctly. T
 **Implementation references:** [Track 2 scenario](../scenarios/group_scenario.py), [telemetry schema](../core/telemetry_bus.py), [GRA solver](../core/ecargo_gra_solver.py) and [swarm orchestrator](../core/swarm_orchestrator.py).
 
 **Theoretical references:** Coulouris, Dollimore, Kindberg and Blair, *Distributed Systems: Concepts and Design*, 5th edition, Section 2.4.2, supported by the authors' [Chapter 2 presentation points](https://www.cdk5.net/instructors-guide/presentation-points/presentation-pointspresetation-points-chapter-2).
->>>>>>> 8dc1cf92204ce6458f5d4b3cb85c227f9eaa90bf
 
 ### 2.3 Security Model
 
