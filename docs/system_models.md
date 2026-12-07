@@ -1,7 +1,7 @@
 # Unit 3 Architectural & Fundamental System Models (CDK5 Chapter 2)
 
-**Group Members:** `<Garrett Hersemeyer, Joaquim Small, Mani Shahrokhi, Jace Rokos, Joel Gauthier>`  
-**Assigned Track:** `<Track 2>`  
+**Group Members:** `<Garrett Hersemeyer, Joaquim Small, Mani Shahrokhi, Jace Rokos, Joel Gauthier>`
+**Assigned Track:** `<Track 2>`
 
 ---
 
@@ -49,6 +49,7 @@ API --> |Pod role updated| Edge
 ```
 
 ### 1.2 Architectural Analysis
+
 1. **Communicating Entities:** Roles and responsibilities of each component.
 
 The system architecture contains 3 main layers: The agents (Kubernetes pods), the python application, and the Kubernetes control plane. Each layer has its own responsibilities and moving parts. Starting with the agent layer, the agents represent the actual robots that receive responsibilities and are modelled using Kubernetes pods.
@@ -70,8 +71,6 @@ Reconfiguration transparency is achieved by separating the role assignments of t
 
 In Track 2, this lets the system adapt to the LiDAR failure of robot-a1 by redetermining responsibilities among the robots. The affected robot can be reassigned to a role that does not depend on LiDAR functionality, while another robot assumes that position. This demonstrates reconfiguration transparency at the metadata level, as the system can adapt its role assignments without interrupting execution.
 
----
-
 ## 2. Fundamental Models (CDK5 Section 2.4)
 
 ### 2.1 Interaction Model
@@ -88,32 +87,34 @@ The diagram follows the implemented Phase 2 sequence. The telemetry and scenario
 sequenceDiagram
     autonumber
     participant RUN as Demo runner
-    participant STATE as Telemetry and scenario
-    participant ORCH as Swarm orchestrator
+    participant STATE as Scenario / telemetry
+    participant ORCH as Orchestrator
     participant SOLVE as GRA solver
-    participant API as Kubernetes API server
+    participant API as Kubernetes API
 
-    Note over RUN,API: Phase 1 baseline reconciliation has completed
-    Note over RUN: Pause for 2 seconds before injecting the event
+    Note over RUN,ORCH: Phase 1 baseline complete
+    RUN->>RUN: time.sleep(2)
     RUN->>STATE: inject_scenario_event()
-    Note over STATE: Create a fresh baseline snapshot and set a1 lidar_ok to False
-    STATE-->>RUN: Event telemetry and pending jobs
-    RUN->>ORCH: apply_swarm_reconfiguration(telemetry, jobs)
-    ORCH->>STATE: compute_q_and_bounds(telemetry, jobs)
-    STATE-->>ORCH: Qualification matrix Q and staffing bounds L_min, L_max
+    Note over RUN,STATE: Fresh snapshot<br/>Set robot-a1 lidar_ok = False
+    STATE-->>RUN: Telemetry, pending_jobs
+    RUN->>ORCH: apply_swarm_reconfiguration(...)
+    ORCH->>STATE: q_bounds_fn(telemetry, pending_jobs)
+    STATE-->>ORCH: Q, L_min, L_max
     ORCH->>SOLVE: solve_gra(Q, L_min, L_max)
-    Note over SOLVE: Wait for ILP optimization to complete
     SOLVE-->>ORCH: Assignment matrix X
-    loop Each robot in order a0, a1, a2, a3
-        ORCH->>API: GET current pod
-        API-->>ORCH: Current role label
+
+    loop Each robot (a0 to a3)
+        ORCH->>API: GET pod
+        API-->>ORCH: Pod metadata
         opt Current role differs from assigned role
-            ORCH->>API: PATCH metadata.labels ecargo.role
+            ORCH->>API: PATCH ecargo.role
             API-->>ORCH: Updated pod
         end
     end
-    Note over ORCH,API: Expected Phase 2: four GETs and two PATCHes
-    ORCH-->>RUN: Return X after printing assignment results
+
+    Note over ORCH,API: Expected 4 GETs and 2 PATCHes
+    ORCH->>ORCH: Print assignment and utility
+    ORCH-->>RUN: Return X
 ```
 
 The orchestrator first calculates `Q` and the role staffing bounds, then waits for the PuLP solver to return `X`. It subsequently reads each pod and patches `ecargo.role` only when the assigned role differs from the current label. With the expected baseline established and all requests succeeding, Phase 2 performs four pod reads and two patches. The runner executes exactly two reconciliation cycles, baseline and disruption, rather than a continuous polling loop.
@@ -253,7 +254,82 @@ The recovery path depends on the reconciliation loop itself working correctly. T
 **Theoretical references:** Coulouris, Dollimore, Kindberg and Blair, *Distributed Systems: Concepts and Design*, 5th edition, Section 2.4.2, supported by the authors' [Chapter 2 presentation points](https://www.cdk5.net/instructors-guide/presentation-points/presentation-pointspresetation-points-chapter-2).
 
 ### 2.3 Security Model
-> **[GROUP TODO]:** Add a trust-boundary and threat-model diagram and analyze:
-> - Trust boundaries between field robot pods and the Kubernetes control plane
-> - Potential threats (e.g., spoofed telemetry falsifying `Q[i,j]`, unauthorized pod label `PATCH` operations, wireless link tampering)
-> - Concrete security defenses (Kubernetes RBAC least-privilege `ServiceAccount`, mTLS API authentication, cryptographic payload signing)
+
+The security model identifies which principals are trusted to supply telemetry, compute assignments, and change the fleet's role labels. Under CDK5 Section 2.4.3, an adversary can impersonate a participant or observe, alter, inject, and replay messages on a communication channel. A secure channel authenticates the communicating principals and protects message confidentiality and integrity. The controller must also decide whether a report is recent enough and whether its sender is authorized to provide it. Denial of service remains possible even when the channel is protected.
+
+#### 2.3.1 Trust Boundaries and Threat Model Diagram
+
+The security model separates the proposed field fleet, Python controller, and Kubernetes control plane. Telemetry is simulated locally, while Kubernetes GET and conditional PATCH requests cross an actual API trust boundary. The dashed paths represent proposed field communication and defenses.
+
+```mermaid
+flowchart TD
+    subgraph EDGE["Field fleet (proposed)"]
+        ROBOT["Robot sensor and device identity"]
+    end
+
+    subgraph HOST["Python controller"]
+        INGRESS["Proposed checks<br/>mTLS, signature, freshness, validation"]
+        LOCAL["Simulated snapshot and fault"]
+        STATE["Telemetry snapshot"]
+        DECIDE["Compute Q and bounds, solve X"]
+        RUNNER["Orchestrator with API credentials"]
+        INGRESS -.-> STATE
+        LOCAL --> STATE
+        STATE --> DECIDE --> RUNNER
+    end
+
+    subgraph CLUSTER["Kubernetes control plane"]
+        API["API authentication and authorization"]
+        POLICY["Proposed scoped RBAC and admission"]
+        POD["Fleet pod role labels"]
+        API --> POD
+        POLICY -.-> API
+    end
+
+    ROBOT -. "Proposed wireless telemetry" .-> INGRESS
+    WIRE["Threats: spoof, intercept,<br/>alter, or replay"] -.-> INGRESS
+    RUNNER <-->|"Live GET and PATCH if role differs"| API
+    WRITE["Threat: unauthorized<br/>or misused PATCH"] -.-> API
+```
+
+The protected assets include telemetry, job demand, qualification matrix `Q`, staffing bounds, assignment matrix `X`, API credentials, and `ecargo.role` labels.
+
+#### 2.3.2 Security Threats and Attack Surfaces
+
+- **Telemetry spoofing:** False sensor measurements can manipulate `Q[i,j]` and cause unsuitable role assignments. False RSSI or job counts can also alter staffing requirements.
+- **Unauthorized PATCH operations:** A compromised or overprivileged Kubernetes identity could modify role labels without consulting the solver.
+- **Wireless tampering:** In a deployed fleet, attackers could intercept, alter, inject, or replay telemetry reports.
+- **Assignment integrity:** An optimal GRA solution does not guarantee safety if its inputs are false or hardware eligibility is not enforced.
+
+#### 2.3.3 Authentication and Authorization
+
+The runner uses kubeconfig or falls back to in-cluster configuration. Its effective permissions depend on the cluster, and the supplied manifest defines no dedicated ServiceAccount or RBAC policy.
+
+A proposed deployment should use a dedicated ServiceAccount with namespace-scoped RBAC allowing only `get` and `patch` on the four robot pods. Furthermore, a validating admission policy should restrict the runner's changes to the permitted `ecargo.role` label and approved role values, since RBAC alone cannot enforce field-level restrictions. Conditional writes and protected, short-lived credentials would reduce conflicting updates and credential misuse.
+
+#### 2.3.4 Secure Communication and Telemetry Integrity
+
+- **Mutual TLS (mTLS):** Authenticate both communication endpoints and protect data in transit. API client certificates could provide mTLS, while ServiceAccount tokens over server-authenticated TLS offer a separate authentication method.
+- **Cryptographic signing:** Verify each report's origin and integrity using an enrolled robot's public key.
+- **Replay protection:** Use authenticated sequence numbers, session identifiers, and timestamps to reject duplicate, outdated, or stale reports.
+- **Input validation:** Verify robot identities, telemetry ranges, job counts, and the validity of `Q`, staffing bounds, and `X` before applying assignments.
+
+However, authenticated telemetry may still contain false measurements from a faulty or compromised device. Independent diagnostics and hard eligibility constraints should protect safety-critical duties.
+
+#### 2.3.5 Track 2 Security Implications
+
+The simulated LiDAR failure reduces robot-a1's mapping qualification from **0.828 to 0.020**, while its cargo qualification remains **0.765**. Consequently, robot-a1 is expected to become a cargo carrier, and robot-a2 becomes the precision mapper. False or replayed healthy telemetry could conceal the failure, while a false failure report could trigger unnecessary reassignment.
+
+Furthermore, the two label updates are not atomic. An interrupted handoff could leave two cargo carriers and no precision mapper. A deployed system should verify replacement readiness, track assignment versions, and require acknowledgments before confirming the transition. Affected duties should enter a safe state if the handoff fails.
+
+#### 2.3.6 Availability and Security Limitations
+
+Wireless disruption, excessive requests, solver infeasibility, or API failure can prevent reconfiguration. Proposed defenses include network isolation, rate limiting, bounded retries, request deadlines, and security auditing. These measures reduce disruption and improve detection but cannot guarantee availability.
+
+The demonstration implements simulated telemetry, local optimization, and Kubernetes metadata updates. Physical robot duties, the proposed security controls, effective cluster permissions, and attack recovery have not been verified through live security tests.
+
+**Implementation references:** [assignment requirements](../README.md), [security investigation](../SECURITY_INVESTIGATION.md), [demo runner](../run_demo.py), [telemetry schema](../core/telemetry_bus.py), [Track 2 scenario](../scenarios/group_scenario.py), [GRA solver](../core/ecargo_gra_solver.py), [swarm orchestrator](../core/swarm_orchestrator.py), and [fleet manifest](../manifests/swarm_fleet.yaml).
+
+**Theoretical references:** Coulouris, Dollimore, Kindberg and Blair, *Distributed Systems: Concepts and Design*, 5th edition, [Section 2.4.3, pp. 71–75](https://cs.petrsu.ru/~vadim/books/george-coulouris-distributed-systems-concepts-and-design-5th-edition.pdf#page=89), especially Figures 2.18 and 2.19.
+
+**Technical references:** Kubernetes [authentication](https://kubernetes.io/docs/reference/access-authn-authz/authentication/), [ServiceAccounts](https://kubernetes.io/docs/concepts/security/service-accounts/), [RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/), [validating admission policy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), [API concepts](https://kubernetes.io/docs/reference/using-api/api-concepts/), [network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/), and [auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/). See also [RFC 8446](https://www.rfc-editor.org/rfc/rfc8446.html) for TLS 1.3, [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032.html) for EdDSA signatures, and [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785.html) for JSON canonicalization.
